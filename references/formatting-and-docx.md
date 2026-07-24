@@ -37,210 +37,153 @@
 > **注意**：以下代码已适配实测中发现的兼容性问题——`CentimetersToPoints` 改用常量换算，样式名对中英文 Office 做 try/except 回退。
 
 ```python
-from officemcp.OfficeMCP import Officer
+# 注意：以下代码通过 Word MCP RunPython 执行时，Officer 已初始化 COM。
+# 如果独立测试，用 gencache.EnsureDispatch("Word.Application") 替代 Dispatch。
+# Dispatch late-binding 下 Collapse() / Paragraphs.Add() 行为不可靠，
+# 导致段落覆盖而非追加——应采用 Selection.EndKey + TypeParagraph 模式。
 
-# ---- 排版常量（与 build_docx.py 规格表完全对齐）----
-# 1cm = 28.3465pt（避免 COM CentimetersToPoints 调用失败）
-def cm_to_pt(cm):
-    return cm * 28.3465
+from win32com.client import gencache
+import pythoncom
+pythoncom.CoInitialize()
 
-# 样式名：中文 Office 本地化，英文版 try/except 回退
-H1 = "标题 1"  # Heading 1
-H2 = "标题 2"  # Heading 2
-def safe_style(rng, style_name):
-    try:
-        rng.Style = rng.Document.Styles(style_name)
-    except Exception:
-        pass
+word = gencache.EnsureDispatch("Word.Application")
+word.Visible = False
+doc = word.Documents.Add()
+sel = word.Selection
 
-# ---- ① 创建新文档 ----
-word = Officer('word')
-word.create()
-doc = word.app.ActiveDocument
+# ---- 排版常量 ----
+wdAlignCenter = 1; wdAlignLeft = 0; wdAlignRight = 2; wdAlignJustify = 3
+wdLineExactly = 3; wdStory = 6; wdPaperA4 = 9
+def cm_to_pt(cm): return cm * 28.3465
 
-# ---- ② 页面设置：A4 + 页边距 ----
+# ---- 页面设置：A4 + 页边距 ----
 for sec in doc.Sections:
-    sec.PageSetup.PaperSize = 9  # wdPaperA4
+    sec.PageSetup.PaperSize = wdPaperA4
     sec.PageSetup.TopMargin = cm_to_pt(2.54)
     sec.PageSetup.BottomMargin = cm_to_pt(2.54)
     sec.PageSetup.LeftMargin = cm_to_pt(3.17)
     sec.PageSetup.RightMargin = cm_to_pt(3.17)
 
-# ---- ③ 页脚 PAGE 域（页码：五号宋体右下角） ----
+# ---- 页码 PAGE 域（五号宋体右下角） ----
 sec = doc.Sections(1)
-footer = sec.Footers(1)  # wdHeaderFooterPrimary
-rng = footer.Range
-rng.Font.Name = "宋体"
-rng.Font.Size = 10.5
-rng.ParagraphFormat.Alignment = 2  # wdAlignParagraphRight
-doc.ActiveWindow.View.SeekView = 10  # wdSeekCurrentPageFooter
-doc.ActiveWindow.Selection.Fields.Add(
-    Range=doc.ActiveWindow.Selection.Range,
-    Type=-1,  # wdFieldEmpty
-    Text="PAGE"
-)
-doc.ActiveWindow.View.SeekView = 0  # wdSeekMainDocument
+rng = sec.Footers(1).Range
+rng.Font.Name = "宋体"; rng.Font.Size = 10.5
+rng.ParagraphFormat.Alignment = wdAlignRight
+rng.Fields.Add(Range=rng, Type=-1, Text="PAGE")
 
-# ---- ④ 辅助：在文档末尾追加段落 ----
-def new_para(doc):
-    """在文档末尾新增段落，返回其 Range。
-       注意：必须用 doc.Range() + doc.Paragraphs.Add(Range=)，不能用 doc.Content.Paragraphs.Add()"""
-    rng = doc.Range()
-    rng.Collapse(0)  # wdCollapseEnd：折叠到文档末尾
-    para = doc.Paragraphs.Add(Range=rng)
-    return para.Range
+# ---- 核心：在文档末尾追加段落 ----
+def append_para():
+    """跳到文档末尾，新增空段落，选中该段"""
+    sel.EndKey(Unit=wdStory)  # 跳到文档末尾
+    sel.TypeParagraph()       # 新增空段落
 
-# ---- ⑤ 排版辅助函数（参数与规格表一致） ----
-def set_line_20pt(rng):
-    """固定行距 20pt"""
-    rng.ParagraphFormat.LineSpacingRule = 3  # wdLineSpaceExactly
-    rng.ParagraphFormat.LineSpacing = 20
+def set_20pt():
+    sel.ParagraphFormat.LineSpacingRule = wdLineExactly
+    sel.ParagraphFormat.LineSpacing = 20
 
-def add_title(doc, text):
-    """论文总标题：黑体 小二号 18pt 居中 固定行距20pt"""
-    rng = new_para(doc)
-    rng.Font.Name = "黑体"
-    rng.Font.Size = 18
-    rng.ParagraphFormat.Alignment = 1
-    set_line_20pt(rng)
-    rng.Text = text
+# ---- 排版函数 ----
+def write_title(text):
+    append_para()
+    sel.Font.Name = "黑体"; sel.Font.Size = 18
+    sel.ParagraphFormat.Alignment = wdAlignCenter
+    set_20pt()
+    sel.TypeText(text)
 
-def add_h1(doc, text, bold=False):
-    """章/摘要/参考文献标题：黑体 三号 16pt 居中 Heading1 每章另起一页
-       段前12pt 段后9pt 固定行距20pt"""
-    rng = new_para(doc)
-    safe_style(rng, H1)
-    rng.Font.Name = "黑体"
-    rng.Font.Size = 16
-    rng.Font.Bold = bold
-    rng.ParagraphFormat.Alignment = 1
-    rng.ParagraphFormat.SpaceBefore = 12
-    rng.ParagraphFormat.SpaceAfter = 9
-    rng.ParagraphFormat.PageBreakBefore = True
-    set_line_20pt(rng)
-    rng.Text = text
+def write_h1(text, bold=False):
+    append_para()
+    try: sel.Style = doc.Styles("标题 1")
+    except Exception: pass
+    sel.Font.Name = "黑体"; sel.Font.Size = 16; sel.Font.Bold = bold
+    sel.ParagraphFormat.Alignment = wdAlignCenter
+    sel.ParagraphFormat.SpaceBefore = 12; sel.ParagraphFormat.SpaceAfter = 9
+    sel.ParagraphFormat.PageBreakBefore = -1  # True in VBA
+    set_20pt()
+    sel.TypeText(text)
 
-def add_h2(doc, text):
-    """节标题：黑体 四号 14pt 左对齐 Heading2 段前后2.5pt 固定行距20pt"""
-    rng = new_para(doc)
-    safe_style(rng, H2)
-    rng.Font.Name = "黑体"
-    rng.Font.Size = 14
-    rng.ParagraphFormat.Alignment = 0
-    rng.ParagraphFormat.SpaceBefore = 2.5
-    rng.ParagraphFormat.SpaceAfter = 2.5
-    set_line_20pt(rng)
-    rng.Text = text
+def write_h2(text):
+    append_para()
+    try: sel.Style = doc.Styles("标题 2")
+    except Exception: pass
+    sel.Font.Name = "黑体"; sel.Font.Size = 14
+    sel.ParagraphFormat.Alignment = wdAlignLeft
+    sel.ParagraphFormat.SpaceBefore = 2.5; sel.ParagraphFormat.SpaceAfter = 2.5
+    set_20pt()
+    sel.TypeText(text)
 
-def add_body(doc, text):
-    """正文：宋体 小四 12pt 两端对齐 首行缩进24pt（2字符）段前后0 固定行距20pt"""
-    rng = new_para(doc)
-    rng.Font.Name = "宋体"
-    rng.Font.Size = 12
-    rng.ParagraphFormat.Alignment = 3  # wdAlignParagraphJustify
-    rng.ParagraphFormat.FirstLineIndent = 24
-    rng.ParagraphFormat.SpaceBefore = 0
-    rng.ParagraphFormat.SpaceAfter = 0
-    set_line_20pt(rng)
-    # 正文中 [n] 引用上标化（可选）
-    import re
-    rng.Text = text
-    # 注：COM 中逐 run 切分较复杂，引用上标可事后在 Word 中处理
+def write_body(text):
+    append_para()
+    sel.Font.Name = "宋体"; sel.Font.Size = 12
+    sel.ParagraphFormat.Alignment = wdAlignJustify
+    sel.ParagraphFormat.FirstLineIndent = 24
+    sel.ParagraphFormat.SpaceBefore = 0; sel.ParagraphFormat.SpaceAfter = 0
+    set_20pt()
+    sel.TypeText(text)
 
-def add_keywords(doc, text):
-    """关键词：前缀加粗 宋体 小四 12pt 左对齐"""
-    rng = new_para(doc)
-    rng.Font.Name = "宋体"
-    rng.Font.Size = 12
-    rng.ParagraphFormat.Alignment = 0
-    rng.ParagraphFormat.SpaceBefore = 0
-    rng.ParagraphFormat.SpaceAfter = 0
-    set_line_20pt(rng)
-    # 按中文冒号切分，前缀加粗
+def write_keywords(text):
+    append_para()
+    sel.Font.Name = "宋体"; sel.Font.Size = 12
+    sel.ParagraphFormat.Alignment = wdAlignLeft
+    sel.ParagraphFormat.SpaceBefore = 0; sel.ParagraphFormat.SpaceAfter = 0
+    set_20pt()
     if "：" in text:
-        prefix, rest = text.split("：", 1)
-        rng.Text = prefix + "："
-        rng.Font.Bold = True
-        rng.Collapse(0)
-        rng.Font.Bold = False
-        rng.Text = rest
+        pf, rst = text.split("：", 1)
+        sel.Font.Bold = True; sel.TypeText(pf + "：")
+        sel.Font.Bold = False; sel.TypeText(rst)
     elif ":" in text:
-        prefix, rest = text.split(":", 1)
-        rng.Text = prefix + ":"
-        rng.Font.Bold = True
-        rng.Collapse(0)
-        rng.Font.Bold = False
-        rng.Text = rest
+        pf, rst = text.split(":", 1)
+        sel.Font.Bold = True; sel.TypeText(pf + ":")
+        sel.Font.Bold = False; sel.TypeText(rst)
     else:
-        rng.Text = text
+        sel.TypeText(text)
 
-def add_ref(doc, text):
-    """参考文献条目：宋体 小四 12pt 两端对齐 悬挂缩进（left=24pt first=-24pt）"""
-    rng = new_para(doc)
-    rng.Font.Name = "宋体"
-    rng.Font.Size = 12
-    rng.ParagraphFormat.Alignment = 3
-    rng.ParagraphFormat.LeftIndent = 24
-    rng.ParagraphFormat.FirstLineIndent = -24
-    rng.ParagraphFormat.SpaceBefore = 0
-    rng.ParagraphFormat.SpaceAfter = 0
-    set_line_20pt(rng)
-    rng.Text = text
+def write_ref(text):
+    append_para()
+    sel.Font.Name = "宋体"; sel.Font.Size = 12
+    sel.ParagraphFormat.Alignment = wdAlignJustify
+    sel.ParagraphFormat.LeftIndent = 24
+    sel.ParagraphFormat.FirstLineIndent = -24
+    sel.ParagraphFormat.SpaceBefore = 0; sel.ParagraphFormat.SpaceAfter = 0
+    set_20pt()
+    sel.TypeText(text)
 
-def add_figure(doc, image_path, caption):
-    """图片：居中插入 + 图注（仿宋 小四 加粗 居中）"""
-    rng = new_para(doc)
-    rng.InlineShapes.AddPicture(image_path)
-    rng.ParagraphFormat.Alignment = 1
-    # 图片段落不设固定行距（EXACTLY 会裁切图片）
-    if caption:
-        cap_rng = new_para(doc)
-        cap_rng.Font.Name = "仿宋"
-        cap_rng.Font.Size = 12
-        cap_rng.Font.Bold = True
-        cap_rng.ParagraphFormat.Alignment = 1
-        cap_rng.Text = caption
-
-# ---- ⑤ 按结构顺序写入 ----
-# 总标题（第一页顶部，无 page_break_before）
-add_title(doc, "论文总标题")
+# ---- 按结构顺序写入 ----
+write_title("论文总标题")
 
 # 目录域
 rng = doc.Range(0, 0)
 doc.TablesOfContents.Add(Range=rng, UseHeadingStyles=True,
                           LowerHeadingLevel=2, UpperHeadingLevel=1)
 
-# 摘要（另起一页，bold）
-add_h1(doc, "摘  要", bold=True)
-add_body(doc, "中文摘要正文……")
-add_keywords(doc, "关键词：A；B；C")
+# 摘要
+write_h1("摘  要", bold=True)
+write_body("中文摘要正文……")
+write_keywords("关键词：A；B；C")
 
 # ABSTRACT
-add_h1(doc, "ABSTRACT", bold=True)
-add_body(doc, "English abstract...")
-add_keywords(doc, "Keywords: a; b; c")
+write_h1("ABSTRACT", bold=True)
+write_body("English abstract...")
+write_keywords("Keywords: a; b; c")
 
-# 第一章（每章自动另起一页）
-add_h1(doc, "第一章 绪论")
-add_body(doc, "绪论正文……")
+# 第一章
+write_h1("第一章 绪论")
+write_body("绪论正文……")
 
-# 节
-add_h2(doc, "1.1 小节标题")
-add_body(doc, "小节正文……")
-
-# 图片
-add_figure(doc, r"C:\Users\27377\Desktop\paper_figures\fig1.png", "图1 说明")
+write_h2("1.1 小节标题")
+write_body("小节正文……")
 
 # 结论
-add_h1(doc, "结论")
-add_body(doc, "结论正文……")
+write_h1("结论")
+write_body("结论正文……")
 
 # 参考文献
-add_h1(doc, "参考文献")
-add_ref(doc, "[1] 作者. 题名[J]. 期刊, 年, 卷(期): 页码.")
+write_h1("参考文献")
+write_ref("[1] 作者. 题名[J]. 期刊, 年, 卷(期): 页码.")
 
-# ---- ⑥ 保存 ----
+# 保存
 doc.SaveAs(r"C:\Users\27377\Desktop\论文.docx")
+doc.Close()
+word.Quit()
+pythoncom.CoUninitialize()
 ```
 
 ### 0.3 MCP 路径的交付检查
