@@ -32,167 +32,154 @@
 
 ### 0.2 MCP 直写流程
 
-通过 Word MCP 的 `RunPython` 工具逐段写入内容。以下是核心模板（自动适配第一节的排版规格）：
-
-> **注意**：以下代码已适配实测中发现的兼容性问题——`CentimetersToPoints` 改用常量换算，样式名对中英文 Office 做 try/except 回退。
+通过 Word MCP 的 `RunPython` 工具执行以下模板。**关键**：必须用 `gencache.EnsureDispatch`（非 `Dispatch`），否则 late-binding 下字体/样式/分页不可靠。
 
 ```python
-# 注意：以下代码通过 Word MCP RunPython 执行时，Officer 已初始化 COM。
-# 如果独立测试，用 gencache.EnsureDispatch("Word.Application") 替代 Dispatch。
-# Dispatch late-binding 下 Collapse() / Paragraphs.Add() 行为不可靠，
-# 导致段落覆盖而非追加——应采用 Selection.EndKey + TypeParagraph 模式。
-
+# coding=utf-8
+"""通过 Word MCP RunPython 执行——EnsureDispatch + Selection，格式对齐 build_docx.py。"""
+import pythoncom; pythoncom.CoInitialize()
 from win32com.client import gencache
-import pythoncom
-pythoncom.CoInitialize()
-
 word = gencache.EnsureDispatch("Word.Application")
 word.Visible = False
 doc = word.Documents.Add()
 sel = word.Selection
 
-# ---- 排版常量 ----
-wdAlignCenter = 1; wdAlignLeft = 0; wdAlignRight = 2; wdAlignJustify = 3
-wdLineExactly = 3; wdStory = 6; wdPaperA4 = 9
-def cm_to_pt(cm): return cm * 28.3465
+# ==== 常量 ====
+C = 1; L = 0; R = 2; J = 3  # align: center/left/right/justify
+def cm2pt(cm): return cm * 28.3465
 
-# ---- 页面设置：A4 + 页边距 ----
-for sec in doc.Sections:
-    sec.PageSetup.PaperSize = wdPaperA4
-    sec.PageSetup.TopMargin = cm_to_pt(2.54)
-    sec.PageSetup.BottomMargin = cm_to_pt(2.54)
-    sec.PageSetup.LeftMargin = cm_to_pt(3.17)
-    sec.PageSetup.RightMargin = cm_to_pt(3.17)
+# ==== 页面设置 ====
+s = doc.Sections(1)
+s.PageSetup.PaperSize = 9  # A4
+s.PageSetup.TopMargin = cm2pt(2.54)
+s.PageSetup.BottomMargin = cm2pt(2.54)
+s.PageSetup.LeftMargin = cm2pt(3.17)
+s.PageSetup.RightMargin = cm2pt(3.17)
 
-# ---- 页码 PAGE 域（五号宋体右下角） ----
-sec = doc.Sections(1)
-rng = sec.Footers(1).Range
-rng.Font.Name = "宋体"; rng.Font.Size = 10.5
-rng.ParagraphFormat.Alignment = wdAlignRight
-rng.Fields.Add(Range=rng, Type=-1, Text="PAGE")
+# ==== 页码（五号宋体右下角） ====
+fr = s.Footers(1).Range
+fr.Font.Name = "Times New Roman"; fr.Font.NameFarEast = "宋体"
+fr.Font.Size = 10.5; fr.Font.Color = 0  # wdBlack
+fr.ParagraphFormat.Alignment = R
+fr.Fields.Add(Range=fr, Type=-1, Text="PAGE")
 
-# ---- 核心：在文档末尾追加段落 ----
-def append_para():
-    """跳到文档末尾，新增空段落，选中该段"""
-    sel.EndKey(Unit=wdStory)  # 跳到文档末尾
-    sel.TypeParagraph()       # 新增空段落
+# ==== 辅助 ====
+def ap():  # append paragraph
+    sel.EndKey(Unit=6)  # wdStory = 跳到文档末尾
+    sel.TypeParagraph()
 
-def set_20pt():
-    sel.ParagraphFormat.LineSpacingRule = wdLineExactly
+def sf(cn, size=12, bold=False):
+    """set font: 中英文分离 + 纯黑色"""
+    sel.Font.Name = "Times New Roman"
+    sel.Font.NameFarEast = cn
+    sel.Font.Size = size; sel.Font.Bold = bold; sel.Font.Color = 0
+
+def sl20():
+    sel.ParagraphFormat.LineSpacingRule = 3  # wdLineSpaceExactly
     sel.ParagraphFormat.LineSpacing = 20
 
-# ---- 排版函数 ----
-def write_title(text):
-    append_para()
-    sel.Font.Name = "黑体"; sel.Font.Size = 18
-    sel.ParagraphFormat.Alignment = wdAlignCenter
-    set_20pt()
-    sel.TypeText(text)
-
-def write_h1(text, bold=False):
-    append_para()
-    try: sel.Style = doc.Styles("标题 1")
+def try_style(name):
+    try: sel.Style = doc.Styles(name)
     except Exception: pass
-    sel.Font.Name = "黑体"; sel.Font.Size = 16; sel.Font.Bold = bold
-    sel.ParagraphFormat.Alignment = wdAlignCenter
+
+# ==== 排版函数 ====
+def title(text):
+    ap(); sf("黑体", 18); sel.ParagraphFormat.Alignment = C
+    sel.ParagraphFormat.SpaceBefore = 0; sel.ParagraphFormat.SpaceAfter = 0
+    sl20(); sel.TypeText(text)
+
+def h1(text, bold=False):
+    sel.EndKey(Unit=6)
+    if doc.Paragraphs.Count > 1: sel.InsertBreak(Type=7)  # wdPageBreak
+    ap(); try_style("标题 1"); sf("黑体", 16, bold)
+    sel.ParagraphFormat.Alignment = C
     sel.ParagraphFormat.SpaceBefore = 12; sel.ParagraphFormat.SpaceAfter = 9
-    sel.ParagraphFormat.PageBreakBefore = -1  # True in VBA
-    set_20pt()
-    sel.TypeText(text)
+    sl20(); sel.TypeText(text)
 
-def write_h2(text):
-    append_para()
-    try: sel.Style = doc.Styles("标题 2")
-    except Exception: pass
-    sel.Font.Name = "黑体"; sel.Font.Size = 14
-    sel.ParagraphFormat.Alignment = wdAlignLeft
+def h2(text):
+    ap(); try_style("标题 2"); sf("黑体", 14)
+    sel.ParagraphFormat.Alignment = L
     sel.ParagraphFormat.SpaceBefore = 2.5; sel.ParagraphFormat.SpaceAfter = 2.5
-    set_20pt()
-    sel.TypeText(text)
+    sl20(); sel.TypeText(text)
 
-def write_body(text):
-    append_para()
-    sel.Font.Name = "宋体"; sel.Font.Size = 12
-    sel.ParagraphFormat.Alignment = wdAlignJustify
+def body(text):
+    ap(); sf("宋体", 12); sel.ParagraphFormat.Alignment = J
     sel.ParagraphFormat.FirstLineIndent = 24
     sel.ParagraphFormat.SpaceBefore = 0; sel.ParagraphFormat.SpaceAfter = 0
-    set_20pt()
-    sel.TypeText(text)
+    sl20(); sel.TypeText(text)
 
-def write_keywords(text):
-    append_para()
-    sel.Font.Name = "宋体"; sel.Font.Size = 12
-    sel.ParagraphFormat.Alignment = wdAlignLeft
-    sel.ParagraphFormat.SpaceBefore = 0; sel.ParagraphFormat.SpaceAfter = 0
-    set_20pt()
-    if "：" in text:
-        pf, rst = text.split("：", 1)
-        sel.Font.Bold = True; sel.TypeText(pf + "：")
+def kw(text):
+    ap(); sf("宋体", 12); sel.ParagraphFormat.Alignment = L
+    sel.ParagraphFormat.SpaceBefore = 0; sel.ParagraphFormat.SpaceAfter = 0; sl20()
+    sep = "：" if "：" in text else (":" if ":" in text else None)
+    if sep:
+        pf, rst = text.split(sep, 1)
+        sel.Font.Bold = True; sel.TypeText(pf + sep)
         sel.Font.Bold = False; sel.TypeText(rst)
-    elif ":" in text:
-        pf, rst = text.split(":", 1)
-        sel.Font.Bold = True; sel.TypeText(pf + ":")
-        sel.Font.Bold = False; sel.TypeText(rst)
-    else:
-        sel.TypeText(text)
+    else: sel.TypeText(text)
 
-def write_ref(text):
-    append_para()
-    sel.Font.Name = "宋体"; sel.Font.Size = 12
-    sel.ParagraphFormat.Alignment = wdAlignJustify
+def ref(text):
+    ap(); sf("宋体", 12); sel.ParagraphFormat.Alignment = J
     sel.ParagraphFormat.LeftIndent = 24
     sel.ParagraphFormat.FirstLineIndent = -24
     sel.ParagraphFormat.SpaceBefore = 0; sel.ParagraphFormat.SpaceAfter = 0
-    set_20pt()
-    sel.TypeText(text)
+    sl20(); sel.TypeText(text)
 
-# ---- 按结构顺序写入 ----
-write_title("论文总标题")
+# ==== 写入内容（按论文结构顺序，替换为实际内容）====
+title("论文总标题")
 
-# 目录域
-rng = doc.Range(0, 0)
-doc.TablesOfContents.Add(Range=rng, UseHeadingStyles=True,
-                          LowerHeadingLevel=2, UpperHeadingLevel=1)
+doc.TablesOfContents.Add(Range=doc.Range(0, 0),
+    UseHeadingStyles=True, LowerHeadingLevel=2, UpperHeadingLevel=1)
 
-# 摘要
-write_h1("摘  要", bold=True)
-write_body("中文摘要正文……")
-write_keywords("关键词：A；B；C")
+h1("摘  要", bold=True)
+body("摘要正文...")
+kw("关键词：A；B；C")
 
-# ABSTRACT
-write_h1("ABSTRACT", bold=True)
-write_body("English abstract...")
-write_keywords("Keywords: a; b; c")
+h1("ABSTRACT", bold=True)
+body("English abstract...")
+kw("Keywords: a; b; c")
 
-# 第一章
-write_h1("第一章 绪论")
-write_body("绪论正文……")
+h1("第一章 绪论")
+body("正文内容...")
+h2("1.1 小节标题")
+body("小节正文...")
 
-write_h2("1.1 小节标题")
-write_body("小节正文……")
+h1("结论")
+body("结论正文...")
 
-# 结论
-write_h1("结论")
-write_body("结论正文……")
+h1("参考文献")
+ref("[1] 作者. 题名[J]. 期刊, 年, 卷(期): 页码.")
 
-# 参考文献
-write_h1("参考文献")
-write_ref("[1] 作者. 题名[J]. 期刊, 年, 卷(期): 页码.")
+# ==== 自检（关键：MCP 完成后执行，缺失项回退 paper.json）====
+h1_n = sum(1 for p in doc.Paragraphs if "标题 1" in str(getattr(p, "Style", "")))
+h2_n = sum(1 for p in doc.Paragraphs if "标题 2" in str(getattr(p, "Style", "")))
+toc_ok = doc.TablesOfContents.Count > 0
+pg_ok = s.Footers(1).Range.Fields.Count > 0
+checks = {"Heading1": h1_n, "Heading2": h2_n, "TOC": toc_ok, "PageNum": pg_ok}
+failed = [k for k, v in checks.items() if not v]
+if failed:
+    print(f"MCP_CHECK: FAILED={failed}")
+    # 回退到 paper.json → build_docx.py 路径
+else:
+    print(f"MCP_CHECK: OK h1={h1_n} h2={h2_n} toc={toc_ok} pg={pg_ok}")
 
-# 保存
 doc.SaveAs(r"C:\Users\27377\Desktop\论文.docx")
-doc.Close()
-word.Quit()
-pythoncom.CoUninitialize()
+doc.Close(); word.Quit(); pythoncom.CoUninitialize()
 ```
 
-### 0.3 MCP 路径的交付检查
+### 0.3 MCP 路径的自检与回退
 
-MCP 直写完成后，让用户打开 docx 确认：
-- 格式与第一节规格表一致（字号/字体/行距/缩进/分页）
-- 图片数量与图表计划一致
-- 在 Word 中右键 TOC 域 → 更新域，确认目录生成正常
-- 字数达到要求（Word 底部状态栏查看）
+MCP 写入完成后，脚本内执行自检（见末尾 `=== 自检 ===` 段）：
+
+| 检查项 | 判定方式 | 不通过时 |
+|---|---|---|
+| Heading 1 大纲级别 | 统计 Style 含 `标题 1` 的段落 | 回退 paper.json → build_docx.py |
+| Heading 2 大纲级别 | 统计 Style 含 `标题 2` 的段落 | 回退 |
+| TOC 目录域 | `doc.TablesOfContents.Count > 0` | 回退 |
+| 页码 | Footer 含 PAGE 域 | 回退 |
+| 字体/字号/缩进 | 人工打开 docx 目视 | 回退 |
+
+**回退路径**：自检失败时，将 Markdown 内容转为 `paper.json`，运行 `D:\Anaconda\python.exe scripts/build_docx.py paper.json 输出.docx`，lint 自检通过后交付。
 
 lint 自检在 MCP 路径下不需要 paper.json，改为直接扫描 Markdown 正文文本中的禁用词和句式。
 
