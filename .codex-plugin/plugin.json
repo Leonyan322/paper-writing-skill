@@ -1,0 +1,23 @@
+{
+  "name": "paper-writing",
+  "version": "0.1.0",
+  "description": "从零生成中英文学术论文（课程论文 / 期刊科研论文），覆盖选题、论证蓝图、写作、配图、反AI检测、排版导出 .docx 全流程。",
+  "author": {
+    "name": "Leonyan322",
+    "email": "ty050322@163.com",
+    "url": "https://github.com/Leonyan322"
+  },
+  "homepage": "https://github.com/Leonyan322/paper-writing-skill",
+  "repository": "https://github.com/Leonyan322/paper-writing-skill",
+  "license": "MIT",
+  "keywords": ["paper", "writing", "academic", "thesis", "docx", "中文论文"],
+  "skills": "./",
+  "interface": {
+    "displayName": "Paper Writing",
+    "shortDescription": "从零生成中英文学术论文，支持课程论文与期刊论文。",
+    "longDescription": "七步闭环工作流：选题→文献→蓝图→写作→配图→排版自检→交付docx。内置反AI检测风格控制与机器自检。",
+    "developerName": "Leonyan322",
+    "category": "Writing",
+    "capabilities": ["Read", "Write", "Interactive"]
+  }
+}

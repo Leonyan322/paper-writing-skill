@@ -1,6 +1,6 @@
 # Paper Writing Skill
 
-从零生成中英文学术论文的 Claude Code Skill，覆盖选题、论证蓝图、写作、配图、反 AI 检测、排版导出 .docx 全流程。
+从零生成中英文学术论文的 Skill，**同时支持 Claude Code 和 Codex**。七步闭环工作流覆盖选题、论证蓝图、写作、配图、反 AI 检测、排版导出 .docx 全流程。
 
 ## 论文类型
 
@@ -12,31 +12,63 @@
 - 七步闭环工作流：选题 → 文献收集 → 论证蓝图 → 正文写作 → 配图生成 → 排版自检 → 交付
 - 反 AI 检测风格控制（自动扫描禁用词、句式模板）
 - 配图工具箱（流程框图 / 分类树 / 对比柱图 / 折线图）
-- 内容排版分离：产出 Markdown → 结构化 paper.json → 渲染 .docx
+- 内容排版分离：Markdown → paper.json → .docx
 - 机器自检：lint_paper.py 硬违规清零 + build_docx.py 回读自检
 
-## 安装
+---
 
-```bash
-# Claude Code 用户：复制到 skills 目录
+## 选你的平台
+
+### 我是 Claude Code 用户
+
+```powershell
 git clone https://github.com/Leonyan322/paper-writing-skill.git
-mkdir -p ~/.claude/skills/
-cp -r paper-writing-skill ~/.claude/skills/paper-writing
+mkdir -p $env:USERPROFILE\.claude\skills\
+Copy-Item -Recurse paper-writing-skill $env:USERPROFILE\.claude\skills\paper-writing
 ```
+
+重启 Claude Code，直接说"写一篇关于 XXX 的课程论文"即可触发。
+
+### 我是 Codex 用户
+
+```powershell
+git clone https://github.com/Leonyan322/paper-writing-skill.git
+Set-Location .\paper-writing-skill
+
+# 以本地目录方式添加 Marketplace
+codex plugin marketplace add --source directory --path .
+codex plugin add paper-writing@paper-writing-skill
+```
+
+或者直接从 GitHub 安装：
+
+```powershell
+codex plugin marketplace add Leonyan322/paper-writing-skill
+codex plugin add paper-writing@paper-writing-skill
+```
+
+重启 Codex 并新建任务，Skill 自动激活。
+
+---
 
 ## 依赖
 
-- Python 3.9+（脚本运行在 `D:\Anaconda\python.exe`，可修改）
+- Python 3.9+（脚本默认调用 `D:\Anaconda\python.exe`，可在脚本头部修改）
 - pip: `python-docx`, `matplotlib`
 
-## 使用
+## 工作流
 
-在 Claude Code 中直接说"写一篇关于 XXX 的课程论文"或"帮我写一篇期刊论文"，Skill 会自动触发七步工作流。
+```
+[1] 路由+参数确认 → [2] 素材与文献收集 → [3] 论证蓝图 → [4] 正文写作
+→ [5] 配图生成 → [6] 转写 paper.json → lint 自检 → build docx → [7] 交付
+```
 
 ## 文件结构
 
 ```
-├── SKILL.md                         # Skill 定义（Claude Code 读取的核心文件）
+├── SKILL.md                         # Skill 定义（核心）
+├── .codex-plugin/
+│   └── plugin.json                  # Codex 插件清单
 ├── references/
 │   ├── course-paper.md              # 课程论文工作流
 │   ├── research-paper.md            # 科研论文 IMRaD 工作流
