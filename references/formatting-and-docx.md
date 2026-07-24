@@ -45,12 +45,15 @@ doc = word.Documents.Add()
 sel = word.Selection
 
 # ==== 常量 ====
-C = 1; L = 0; R = 2; J = 3  # align: center/left/right/justify
+C = 1; L = 0; R = 2; J = 3  # align
+EXACTLY = 4; STORY = 6; PAGE_BREAK = 7
 def cm2pt(cm): return cm * 28.3465
 
 # ==== 页面设置 ====
+# ==== 页面设置：显式设宽高（PaperSize=9 在 EnsureDispatch 下不生效）====
 s = doc.Sections(1)
-s.PageSetup.PaperSize = 9  # A4
+s.PageSetup.PageWidth = cm2pt(21.0)
+s.PageSetup.PageHeight = cm2pt(29.7)
 s.PageSetup.TopMargin = cm2pt(2.54)
 s.PageSetup.BottomMargin = cm2pt(2.54)
 s.PageSetup.LeftMargin = cm2pt(3.17)
@@ -65,7 +68,7 @@ fr.Fields.Add(Range=fr, Type=-1, Text="PAGE")
 
 # ==== 辅助 ====
 def ap():  # append paragraph
-    sel.EndKey(Unit=6)  # wdStory = 跳到文档末尾
+    sel.EndKey(Unit=STORY) = 跳到文档末尾
     sel.TypeParagraph()
 
 def sf(cn, size=12, bold=False):
@@ -75,7 +78,7 @@ def sf(cn, size=12, bold=False):
     sel.Font.Size = size; sel.Font.Bold = bold; sel.Font.Color = 0
 
 def sl20():
-    sel.ParagraphFormat.LineSpacingRule = 3  # wdLineSpaceExactly
+    sel.ParagraphFormat.LineSpacingRule = EXACTLY  # 4, NOT 3 (AT_LEAST)
     sel.ParagraphFormat.LineSpacing = 20
 
 def try_style(name):
@@ -90,7 +93,7 @@ def title(text):
 
 def h1(text, bold=False):
     sel.EndKey(Unit=6)
-    if doc.Paragraphs.Count > 1: sel.InsertBreak(Type=7)  # wdPageBreak
+    if doc.Paragraphs.Count > 1: sel.InsertBreak(Type=PAGE_BREAK)
     ap(); try_style("标题 1"); sf("黑体", 16, bold)
     sel.ParagraphFormat.Alignment = C
     sel.ParagraphFormat.SpaceBefore = 12; sel.ParagraphFormat.SpaceAfter = 9
