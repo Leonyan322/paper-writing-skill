@@ -1,18 +1,143 @@
 # 排版格式规范 + docx 生成方法
 
-本文件给出论文的**默认排版规格**和**用脚本生成 .docx 的方法**。
+本文件给出论文的**默认排版规格**和**生成 .docx 的两种方法**。
 规格表只是默认模板，**动笔排版前必须先问用户有无自己的格式要求**（行距、分页、页码、加粗、字体等），用户口述要求覆盖本表。
 **默认字体颜色黑色**（RGBColor(0,0,0)），未明确要求不得擅改。
 
-配套脚本：`scripts/build_docx.py`（读 `paper.json` 排版导出，规格已内置）。
+配套脚本：`scripts/build_docx.py`（MCP 不可用时的回退方案）。
 图片相关一律见 `references/figures.md`，本文件不再赘述。
 
 ## 目录
+- 零、MCP 直写模式（优先）
 - 一、排版规格表
-- 二、生成 docx 的流程（脚本驱动）
+- 二、生成 docx 的流程（脚本驱动·回退方案）
 - 三、paper.json 内容结构
 - 四、中文编码与常见报错避坑
 - 五、导出后回读自检
+
+---
+
+## 零、MCP 直写模式（优先）
+
+当 Word MCP 可用时，**跳过后面的脚本流程**，直接用 Word COM 原生写入 .docx——格式精确、无编码坑、所见即所得。
+
+### 0.1 探测 Word MCP 是否可用
+
+在步骤 6 开始时调用 Word MCP 工具：
+
+1. 调用 `AvailableApps` — 确认 Word 已安装且 COM 注册正常
+2. 调用 `RunningApps` — 确认 Word 正在运行（未运行则提示用户启动）
+
+两个都返回成功 → 走 MCP 直写；任一失败 → 回退到第二节的脚本方案。
+
+### 0.2 MCP 直写流程
+
+通过 Word MCP 的 `RunPython` 工具逐段写入内容。以下是核心模板（自动适配第一节的排版规格）：
+
+```python
+from officemcp.OfficeMCP import Officer
+
+# ① 创建新文档
+word = Officer('word')
+word.create()
+doc = word.app.ActiveDocument
+
+# ② 页面设置：A4，上下 2.54cm，左右 3.17cm
+for sec in doc.Sections:
+    sec.PageSetup.PaperSize = 9  # wdPaperA4
+    sec.PageSetup.TopMargin = word.app.CentimetersToPoints(2.54)
+    sec.PageSetup.BottomMargin = word.app.CentimetersToPoints(2.54)
+    sec.PageSetup.LeftMargin = word.app.CentimetersToPoints(3.17)
+    sec.PageSetup.RightMargin = word.app.CentimetersToPoints(3.17)
+
+# ③ 定义样式辅助函数
+def add_header(doc, text, level=1):
+    """参数：文档对象、标题文本、标题级别（1=章，2=节）；返回值：段落对象"""
+    rng = doc.Content
+    rng.Collapse(0)  # wdCollapseEnd
+    para = doc.Content.Paragraphs.Add()
+    rng = para.Range
+    rng.Style = doc.Styles(f"Heading {level}")
+    if level == 1:
+        rng.Font.Name = "黑体"
+        rng.Font.Size = 16  # 三号
+        rng.ParagraphFormat.Alignment = 1  # wdAlignParagraphCenter
+    else:
+        rng.Font.Name = "黑体"
+        rng.Font.Size = 14  # 四号
+        rng.ParagraphFormat.Alignment = 0  # wdAlignParagraphLeft
+    rng.Text = text
+    return para
+
+def add_body(doc, text):
+    """参数：文档对象、正文文本；返回值：段落对象"""
+    rng = doc.Content
+    rng.Collapse(0)
+    para = doc.Content.Paragraphs.Add()
+    rng = para.Range
+    rng.Font.Name = "宋体"
+    rng.Font.Size = 12  # 小四
+    rng.ParagraphFormat.Alignment = 3  # wdAlignParagraphJustify
+    rng.ParagraphFormat.FirstLineIndent = word.app.CentimetersToPoints(0.74)
+    rng.ParagraphFormat.LineSpacingRule = 3  # wdLineSpaceExactly
+    rng.ParagraphFormat.LineSpacing = 20
+    rng.Text = text
+    return para
+
+def add_figure(doc, image_path, caption):
+    """参数：文档对象、图片绝对路径、图注文本；返回值：无"""
+    rng = doc.Content
+    rng.Collapse(0)
+    para = doc.Content.Paragraphs.Add()
+    rng = para.Range
+    rng.InlineShapes.AddPicture(image_path)
+    rng.ParagraphFormat.Alignment = 1
+    # 图注
+    cap_para = doc.Content.Paragraphs.Add()
+    cap_rng = cap_para.Range
+    cap_rng.Font.Name = "仿宋"
+    cap_rng.Font.Size = 12
+    cap_rng.Font.Bold = True
+    cap_rng.ParagraphFormat.Alignment = 1
+    cap_rng.Text = caption
+
+# ④ 按结构顺序写入（以课程论文为例，科研论文同理）
+add_header(doc, "摘  要", 1)
+add_body(doc, "中文摘要内容...")
+
+add_header(doc, "第一章 绪论", 1)
+add_body(doc, "第一章正文内容...")
+
+add_header(doc, "2.1 小节标题", 2)
+add_body(doc, "小节正文...")
+
+# 插入图片
+add_figure(doc, r"C:\Users\27377\Desktop\paper_figures\fig1.png", "图1 说明")
+
+# ⑤ 参考文献（最后一章）
+add_header(doc, "参考文献", 1)
+add_body(doc, "[1] 作者. 题名[J]. 期刊, 年, 卷(期): 页码.")
+
+# ⑥ 目录域（最后插入，更新后自动生成）
+rng = doc.Content
+rng.Collapse(0)
+doc.TablesOfContents.Add(Range=doc.Range(0, 0))
+
+# ⑦ 保存
+doc.SaveAs(r"C:\Users\27377\Desktop\论文.docx")
+```
+
+### 0.3 MCP 路径的交付检查
+
+MCP 直写完成后，让用户打开 docx 确认：
+- 格式与第一节规格表一致（字号/字体/行距/缩进/分页）
+- 图片数量与图表计划一致
+- 在 Word 中右键 TOC 域 → 更新域，确认目录生成正常
+- 字数达到要求（Word 底部状态栏查看）
+
+lint 自检在 MCP 路径下不需要 paper.json，改为直接扫描 Markdown 正文文本中的禁用词和句式。
+
+---
 
 ---
 
@@ -38,7 +163,9 @@
 
 以上规格已全部内置在 `build_docx.py`，无需手写排版代码；只要把内容填进 `paper.json` 即可。
 
-## 二、生成 docx 的流程（脚本驱动）
+## 二、生成 docx 的流程（脚本驱动·回退方案）
+
+> 仅当 Word MCP 不可用时使用以下流程。MCP 可用时直接走第零节。
 
 环境：`D:\Anaconda\python.exe`，python-docx 已装（1.2.0）。如缺：
 `& 'D:\Anaconda\python.exe' -m pip install python-docx -i https://pypi.tuna.tsinghua.edu.cn/simple`

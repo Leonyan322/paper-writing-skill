@@ -5,7 +5,7 @@ description: 从零生成中英文学术论文（课程论文 / 期刊科研论�
 
 # 论文写作 (Paper Writing)
 
-从主题到成稿的完整学术论文生成 skill。内容与排版分离：写作产出 Markdown，定稿转写为结构化 `paper.json`，再由脚本渲染 docx 并自动自检。
+从主题到成稿的完整学术论文生成 skill。内容先行（Markdown），排版双路径：**优先通过 Word MCP 直写 .docx**（跳过中间产物，利用 Word 原生 COM 排版）；MCP 不可用时回退传统脚本方案（paper.json → build_docx.py → 回读自检）。
 
 ## 工作前置：先路由，再写作
 
@@ -27,7 +27,7 @@ description: 从零生成中英文学术论文（课程论文 / 期刊科研论�
 - [ ] 3 论证蓝图（大纲+每章论点证据接口 + 图表计划），交用户确认
 - [ ] 4 正文写作（Markdown）：起草→自我批判→重写
 - [ ] 5 配图生成（figlib 自绘结构/数据图 + 网搜实景图）
-- [ ] 6 转写 paper.json → lint 机器自检（硬违规清零）→ build docx → 回读自检
+- [ ] 6 导出 docx：① 反AI自检（lint 扫描禁用词）→ ② 探测 Word MCP → 可用则 MCP 直写 → 不可用则回退脚本（paper.json → build_docx → 回读自检）
 - [ ] 7 交用户确认定稿 → 清理中间产物，只留 docx 与图片
 ```
 
@@ -39,7 +39,7 @@ description: 从零生成中英文学术论文（课程论文 / 期刊科研论�
 ## 协作节奏（遵守用户全局偏好）
 - 默认**先 Markdown 出全文**，确认内容后再转 `paper.json` 生成 docx。
 - 每完成一步（选题→蓝图→各章→定稿→排版）汇报一次，等确认再进入下一步；不在用户没要求处做额外修改。
-- **交付定义**：`lint_paper.py` 硬违规为 0、`build_docx.py --readback` 各项达标（字数按确认口径实测、图片完整、分页样式正确）才算完成。
+- **交付定义**：反AI自检通过（lint 硬违规为 0）+ 排版达标（MCP 路径：Word 内核对格式；脚本路径：build_docx.py --readback 各项达标——字数按确认口径实测、图片完整、分页样式正确）。
 - 定稿后删除全部中间文件（草稿 .md、`paper.json`、`make_figures.py`、`.lint.txt`、`.readback.txt`、`.bak`），**只保留最终 docx 与 `paper_figures/` 图片**。
 
 ## 参考文件索引（均一级直链，按需读取）
@@ -50,7 +50,20 @@ description: 从零生成中英文学术论文（课程论文 / 期刊科研论�
 | `references/research-paper.md` | 科研论文 IMRaD 工作流（定位/蓝图/各部分/文献要求） | 写期刊论文 |
 | `references/anti-ai-style.md` | 反AI检测规则、禁用词清单、引用方式、弱→强改写范例 | **两种论文都必读** |
 | `references/figures.md` | 配图工作流：图表计划、混合取材、figlib 用法、图片自检 | 准备/生成配图 |
-| `references/formatting-and-docx.md` | 排版规格表 + paper.json 结构 + 编码避坑 + 回读自检 | 排版/导出 docx |
+| `references/formatting-and-docx.md` | 排版规格表 + MCP 直写流程 + paper.json 回退方案 + 编码避坑 + 回读自检 | 排版/导出 docx |
+
+## docx 导出：双路径设计
+
+步骤 6 采用 MCP 优先策略，排版规格见 `references/formatting-and-docx.md`。
+
+**路径 A — Word MCP 直写（优先）**：
+1. 用 Word MCP 的 `AvailableApps` / `RunningApps` 探测 Word 是否可用
+2. 可用则通过 `RunPython` 调用 Word COM 逐段写入内容、应用格式（字体/字号/行距/缩进/分页），插入图片，生成目录域
+3. 跳过 paper.json 中间格式，lint 仅扫描 Markdown 原文中的禁用词
+
+**路径 B — 脚本回退（MCP 不可用时）**：
+1. 内容转写为 paper.json → lint_paper.py 自检 → build_docx.py 渲染 → --readback 回读自检
+2. 保留完整的脚本链路，不依赖外部 MCP 连接
 
 ## 脚本（执行，不需读入上下文；详细参数见各脚本头注释）
 
