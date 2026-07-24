@@ -1,6 +1,6 @@
 {
   "name": "paper-writing",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "从零生成中英文学术论文（课程论文 / 期刊科研论文），覆盖选题、论证蓝图、写作、配图、反AI检测、排版导出 .docx 全流程。",
   "author": {
     "name": "Leonyan322",

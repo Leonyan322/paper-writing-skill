@@ -34,8 +34,23 @@
 
 通过 Word MCP 的 `RunPython` 工具逐段写入内容。以下是核心模板（自动适配第一节的排版规格）：
 
+> **注意**：以下代码已适配实测中发现的兼容性问题——`CentimetersToPoints` 改用常量换算，样式名对中英文 Office 做 try/except 回退。
+
 ```python
 from officemcp.OfficeMCP import Officer
+
+# 常量：1cm = 28.3465pt（避免 COM CentimetersToPoints 调用失败）
+def cm_to_pt(cm):
+    return cm * 28.3465
+
+# 中文 Office 样式名是本地化的，英文版回退
+H1 = "标题 1"  # Heading 1
+H2 = "标题 2"  # Heading 2
+def safe_style(doc, rng, style_name):
+    try:
+        rng.Style = doc.Styles(style_name)
+    except Exception:
+        pass  # 样式不存在时用直接格式化
 
 # ① 创建新文档
 word = Officer('word')
@@ -45,10 +60,10 @@ doc = word.app.ActiveDocument
 # ② 页面设置：A4，上下 2.54cm，左右 3.17cm
 for sec in doc.Sections:
     sec.PageSetup.PaperSize = 9  # wdPaperA4
-    sec.PageSetup.TopMargin = word.app.CentimetersToPoints(2.54)
-    sec.PageSetup.BottomMargin = word.app.CentimetersToPoints(2.54)
-    sec.PageSetup.LeftMargin = word.app.CentimetersToPoints(3.17)
-    sec.PageSetup.RightMargin = word.app.CentimetersToPoints(3.17)
+    sec.PageSetup.TopMargin = cm_to_pt(2.54)
+    sec.PageSetup.BottomMargin = cm_to_pt(2.54)
+    sec.PageSetup.LeftMargin = cm_to_pt(3.17)
+    sec.PageSetup.RightMargin = cm_to_pt(3.17)
 
 # ③ 定义样式辅助函数
 def add_header(doc, text, level=1):
@@ -57,7 +72,7 @@ def add_header(doc, text, level=1):
     rng.Collapse(0)  # wdCollapseEnd
     para = doc.Content.Paragraphs.Add()
     rng = para.Range
-    rng.Style = doc.Styles(f"Heading {level}")
+    safe_style(doc, rng, H1 if level == 1 else H2)
     if level == 1:
         rng.Font.Name = "黑体"
         rng.Font.Size = 16  # 三号
@@ -78,7 +93,7 @@ def add_body(doc, text):
     rng.Font.Name = "宋体"
     rng.Font.Size = 12  # 小四
     rng.ParagraphFormat.Alignment = 3  # wdAlignParagraphJustify
-    rng.ParagraphFormat.FirstLineIndent = word.app.CentimetersToPoints(0.74)
+    rng.ParagraphFormat.FirstLineIndent = cm_to_pt(0.74)
     rng.ParagraphFormat.LineSpacingRule = 3  # wdLineSpaceExactly
     rng.ParagraphFormat.LineSpacing = 20
     rng.Text = text
@@ -118,10 +133,9 @@ add_figure(doc, r"C:\Users\27377\Desktop\paper_figures\fig1.png", "图1 说明")
 add_header(doc, "参考文献", 1)
 add_body(doc, "[1] 作者. 题名[J]. 期刊, 年, 卷(期): 页码.")
 
-# ⑥ 目录域（最后插入，更新后自动生成）
-rng = doc.Content
-rng.Collapse(0)
-doc.TablesOfContents.Add(Range=doc.Range(0, 0))
+# ⑥ 目录域（插入在文档最前面）
+rng = doc.Range(0, 0)
+doc.TablesOfContents.Add(Range=rng)
 
 # ⑦ 保存
 doc.SaveAs(r"C:\Users\27377\Desktop\论文.docx")
