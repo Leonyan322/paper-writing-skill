@@ -81,7 +81,16 @@ doc.ActiveWindow.Selection.Fields.Add(
 )
 doc.ActiveWindow.View.SeekView = 0  # wdSeekMainDocument
 
-# ---- ④ 排版辅助函数（参数与规格表一致） ----
+# ---- ④ 辅助：在文档末尾追加段落 ----
+def new_para(doc):
+    """在文档末尾新增段落，返回其 Range。
+       注意：必须用 doc.Range() + doc.Paragraphs.Add(Range=)，不能用 doc.Content.Paragraphs.Add()"""
+    rng = doc.Range()
+    rng.Collapse(0)  # wdCollapseEnd：折叠到文档末尾
+    para = doc.Paragraphs.Add(Range=rng)
+    return para.Range
+
+# ---- ⑤ 排版辅助函数（参数与规格表一致） ----
 def set_line_20pt(rng):
     """固定行距 20pt"""
     rng.ParagraphFormat.LineSpacingRule = 3  # wdLineSpaceExactly
@@ -89,10 +98,7 @@ def set_line_20pt(rng):
 
 def add_title(doc, text):
     """论文总标题：黑体 小二号 18pt 居中 固定行距20pt"""
-    rng = doc.Content
-    rng.Collapse(0)
-    para = doc.Content.Paragraphs.Add()
-    rng = para.Range
+    rng = new_para(doc)
     rng.Font.Name = "黑体"
     rng.Font.Size = 18
     rng.ParagraphFormat.Alignment = 1
@@ -102,10 +108,7 @@ def add_title(doc, text):
 def add_h1(doc, text, bold=False):
     """章/摘要/参考文献标题：黑体 三号 16pt 居中 Heading1 每章另起一页
        段前12pt 段后9pt 固定行距20pt"""
-    rng = doc.Content
-    rng.Collapse(0)
-    para = doc.Content.Paragraphs.Add()
-    rng = para.Range
+    rng = new_para(doc)
     safe_style(rng, H1)
     rng.Font.Name = "黑体"
     rng.Font.Size = 16
@@ -119,10 +122,7 @@ def add_h1(doc, text, bold=False):
 
 def add_h2(doc, text):
     """节标题：黑体 四号 14pt 左对齐 Heading2 段前后2.5pt 固定行距20pt"""
-    rng = doc.Content
-    rng.Collapse(0)
-    para = doc.Content.Paragraphs.Add()
-    rng = para.Range
+    rng = new_para(doc)
     safe_style(rng, H2)
     rng.Font.Name = "黑体"
     rng.Font.Size = 14
@@ -134,10 +134,7 @@ def add_h2(doc, text):
 
 def add_body(doc, text):
     """正文：宋体 小四 12pt 两端对齐 首行缩进24pt（2字符）段前后0 固定行距20pt"""
-    rng = doc.Content
-    rng.Collapse(0)
-    para = doc.Content.Paragraphs.Add()
-    rng = para.Range
+    rng = new_para(doc)
     rng.Font.Name = "宋体"
     rng.Font.Size = 12
     rng.ParagraphFormat.Alignment = 3  # wdAlignParagraphJustify
@@ -149,14 +146,10 @@ def add_body(doc, text):
     import re
     rng.Text = text
     # 注：COM 中逐 run 切分较复杂，引用上标可事后在 Word 中处理
-    # 或用 Word 查找替换正则批量上标
 
 def add_keywords(doc, text):
     """关键词：前缀加粗 宋体 小四 12pt 左对齐"""
-    rng = doc.Content
-    rng.Collapse(0)
-    para = doc.Content.Paragraphs.Add()
-    rng = para.Range
+    rng = new_para(doc)
     rng.Font.Name = "宋体"
     rng.Font.Size = 12
     rng.ParagraphFormat.Alignment = 0
@@ -183,10 +176,7 @@ def add_keywords(doc, text):
 
 def add_ref(doc, text):
     """参考文献条目：宋体 小四 12pt 两端对齐 悬挂缩进（left=24pt first=-24pt）"""
-    rng = doc.Content
-    rng.Collapse(0)
-    para = doc.Content.Paragraphs.Add()
-    rng = para.Range
+    rng = new_para(doc)
     rng.Font.Name = "宋体"
     rng.Font.Size = 12
     rng.ParagraphFormat.Alignment = 3
@@ -199,16 +189,12 @@ def add_ref(doc, text):
 
 def add_figure(doc, image_path, caption):
     """图片：居中插入 + 图注（仿宋 小四 加粗 居中）"""
-    rng = doc.Content
-    rng.Collapse(0)
-    para = doc.Content.Paragraphs.Add()
-    rng = para.Range
+    rng = new_para(doc)
     rng.InlineShapes.AddPicture(image_path)
     rng.ParagraphFormat.Alignment = 1
     # 图片段落不设固定行距（EXACTLY 会裁切图片）
     if caption:
-        cap_para = doc.Content.Paragraphs.Add()
-        cap_rng = cap_para.Range
+        cap_rng = new_para(doc)
         cap_rng.Font.Name = "仿宋"
         cap_rng.Font.Size = 12
         cap_rng.Font.Bold = True
